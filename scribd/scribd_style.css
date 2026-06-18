@@ -1,0 +1,56 @@
+/* Scribd - Allow scroll and remove restrictions */
+html, body {
+    overflow: auto !important;
+    height: auto !important;
+    user-select: text !important;
+}
+
+/* Hide overlays, paywalls, and promotions */
+[class*="paywall"],
+[class*="overlay"],
+[class*="modal"],
+[class*="promo"],
+[class*="banner"],
+[class*="advertisement"],
+.sidebar,
+.header,
+.footer,
+.doc-sidebar,
+.doc-header,
+.doc-footer {
+    display: none !important;
+    z-index: -9999 !important;
+}
+
+/* Ensure document content is visible */
+.document_scroller,
+.page,
+[class*="page"] {
+    display: block !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+}
+
+/* Print styles */
+@media print {
+    body {
+        background: white !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+
+    .toolbar_top,
+    .toolbar_bottom,
+    .document_scroller {
+        overflow: visible !important;
+    }
+
+    [class*="page"] {
+        page-break-after: always;
+        break-after: always;
+    }
+
+    [class*="page"]:last-child {
+        page-break-after: auto;
+    }
+}

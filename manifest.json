@@ -1,0 +1,40 @@
+{
+  "manifest_version": 3,
+  "name": "PDF Downloader",
+  "version": "1.0",
+  "description": "Download documents from Studocu and Scribd as PDF",
+  "permissions": [
+    "cookies",
+    "scripting",
+    "activeTab",
+    "tabs"
+  ],
+  "host_permissions": [
+    "*://*.studocu.com/*",
+    "*://*.studocu.vn/*",
+    "*://*.scribd.com/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "PDF Downloader"
+  },
+  "content_scripts": [
+    {
+      "matches": ["*://*.studocu.com/*", "*://*.studocu.vn/*"],
+      "css": ["studocu/custom_style.css"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["*://*.scribd.com/*"],
+      "css": ["scribd/scribd_style.css"],
+      "js": ["scribd/content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["studocu/viewer_styles.css"],
+      "matches": ["*://*.studocu.com/*", "*://*.studocu.vn/*"]
+    }
+  ]
+}
