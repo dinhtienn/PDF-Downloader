@@ -1,8 +1,14 @@
 {
   "manifest_version": 3,
   "name": "PDF Downloader",
-  "version": "1.0",
-  "description": "Download documents from Studocu and Scribd as PDF",
+  "version": "1.1",
+  "description": "Download documents from Studocu, Scribd and Google Drive as PDF",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
   "permissions": [
     "cookies",
     "scripting",
@@ -12,11 +18,19 @@
   "host_permissions": [
     "*://*.studocu.com/*",
     "*://*.studocu.vn/*",
-    "*://*.scribd.com/*"
+    "*://*.scribd.com/*",
+    "*://*.drive.google.com/*",
+    "*://*.docs.google.com/*"
   ],
   "action": {
     "default_popup": "popup.html",
-    "default_title": "PDF Downloader"
+    "default_title": "PDF Downloader",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
   },
   "content_scripts": [
     {

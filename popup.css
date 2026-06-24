@@ -191,6 +191,11 @@ header {
   box-shadow: 0 0 8px var(--scribd-glow);
 }
 
+.badge-dot.drive {
+  background: #00f5a0;
+  box-shadow: 0 0 8px rgba(0, 245, 160, 0.5);
+}
+
 .badge-dot.none {
   background: var(--text-faint);
 }
@@ -242,6 +247,18 @@ main {
 
 .action-btn-primary:hover {
   box-shadow: 0 6px 28px rgba(124, 92, 252, 0.55), inset 0 1px 0 rgba(255,255,255,0.2);
+  transform: translateY(-1px);
+}
+
+/* Drive */
+.action-btn-drive {
+  background: linear-gradient(135deg, #00c853 0%, #00e676 100%);
+  color: #1b1b1b;
+  box-shadow: 0 4px 20px rgba(0, 200, 83, 0.4), inset 0 1px 0 rgba(255,255,255,0.25);
+}
+
+.action-btn-drive:hover {
+  box-shadow: 0 6px 28px rgba(0, 200, 83, 0.55), inset 0 1px 0 rgba(255,255,255,0.3);
   transform: translateY(-1px);
 }
 

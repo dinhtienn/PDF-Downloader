@@ -8,9 +8,15 @@ const translations = {
     studocu_create: 'Tạo file PDF',
     studocu_bypass: 'Bypass watermark',
     studocu_hint: 'Cuộn hết trang trước khi tạo PDF',
+    drive_detected: 'Đã nhận diện Google Drive',
+    drive_create: 'Tải PDF từ Google Drive',
+    drive_hint: 'Cuộn hết trang trước khi tải PDF',
+    drive_injecting: 'Đang kết nối tới Drive...',
+    drive_error: 'Hãy F5 tải lại trang Drive và thử lại.',
+    drive_not_drive: 'Hãy mở file PDF trên Google Drive!',
     scribd_create: 'Tải PDF từ Scribd',
     unsupported_title: 'Chưa hỗ trợ trang này',
-    unsupported_desc: 'Mở Studocu hoặc Scribd để sử dụng',
+    unsupported_desc: 'Mở Studocu, Scribd hoặc Google Drive để sử dụng',
     ready: 'Sẵn sàng',
     clearing_cookies: 'Đang xóa cookie...',
     cookies_cleared: 'Đã xóa {count} cookies! Đang tải lại...',
@@ -29,9 +35,15 @@ const translations = {
     studocu_create: 'Create PDF',
     studocu_bypass: 'Bypass watermark',
     studocu_hint: 'Scroll to bottom before creating PDF',
+    drive_detected: 'Google Drive detected',
+    drive_create: 'Download PDF from Google Drive',
+    drive_hint: 'Scroll to bottom before creating PDF',
+    drive_injecting: 'Connecting to Drive...',
+    drive_error: 'Please refresh Drive page and try again.',
+    drive_not_drive: 'Open a PDF file on Google Drive!',
     scribd_create: 'Download PDF from Scribd',
     unsupported_title: 'This site is not supported',
-    unsupported_desc: 'Open Studocu or Scribd to use',
+    unsupported_desc: 'Open Studocu, Scribd or Google Drive to use',
     ready: 'Ready',
     clearing_cookies: 'Clearing cookies...',
     cookies_cleared: 'Cleared {count} cookies! Reloading...',
@@ -94,6 +106,7 @@ function detectPlatform(url) {
   if (!url) return 'none';
   if (url.includes('studocu.com') || url.includes('studocu.vn')) return 'studocu';
   if (url.includes('scribd.com')) return 'scribd';
+  if (url.includes('drive.google.com') || url.includes('docs.google.com')) return 'drive';
   return 'none';
 }
 
@@ -114,14 +127,16 @@ document.addEventListener('DOMContentLoaded', async () => {
       applyLanguage(btn.dataset.lang);
       // Re-apply platform text after language change
       const p = detectPlatform(tab?.url);
-      platformText.setAttribute('data-i18n', p === 'studocu' ? 'studocu_detected' : p === 'scribd' ? 'scribd_detected' : 'no_platform');
-      platformText.textContent = t(platformText.getAttribute('data-i18n'));
+      const key = p === 'studocu' ? 'studocu_detected' : p === 'drive' ? 'drive_detected' : p === 'scribd' ? 'scribd_detected' : 'no_platform';
+      platformText.setAttribute('data-i18n', key);
+      platformText.textContent = t(key);
     });
   });
 
   // Hide all sections first
   document.getElementById('studocuSection').style.display = 'none';
   document.getElementById('scribdSection').style.display = 'none';
+  document.getElementById('driveSection').style.display = 'none';
   document.getElementById('unsupportedSection').style.display = 'none';
 
   if (platform === 'studocu') {
@@ -129,6 +144,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     platformText.setAttribute('data-i18n', 'studocu_detected');
     platformText.textContent = t('studocu_detected');
     document.getElementById('studocuSection').style.display = 'flex';
+  } else if (platform === 'drive') {
+    badgeDot.className = 'badge-dot drive';
+    platformText.setAttribute('data-i18n', 'drive_detected');
+    platformText.textContent = t('drive_detected');
+    document.getElementById('driveSection').style.display = 'flex';
   } else if (platform === 'scribd') {
     badgeDot.className = 'badge-dot scribd';
     platformText.setAttribute('data-i18n', 'scribd_detected');
@@ -384,6 +404,304 @@ function runStudocuCleanViewer() {
 
   document.body.appendChild(viewerContainer);
   setTimeout(() => { window.print(); }, 1000);
+}
+
+
+// =============================================
+// ========== GOOGLE DRIVE LOGIC ===============
+// =============================================
+// GHÉP TỪ: google-drive-pdf-downloader-extension
+// QUAN TRỌNG: Phải tự động load hết trang trước khi tạo PDF (giống Studocu)
+
+document.getElementById('drivePdfBtn').addEventListener('click', async () => {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  updateStatus(t('drive_injecting'), true);
+
+  if (!tab) {
+    updateStatus('Lỗi: Không tìm thấy tab hoạt động.', false);
+    return;
+  }
+
+  const isGoogleDrive = tab.url && (tab.url.includes('drive.google.com') || tab.url.includes('docs.google.com'));
+  if (!isGoogleDrive) {
+    updateStatus(t('drive_not_drive'), false);
+    return;
+  }
+
+  try {
+    // Inject jsPDF library -> sau đó inject hàm xử lý PDF
+    await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      files: ['drive/jspdf.umd.min.js']
+    });
+
+    // Inject hàm xử lý chính (auto-scroll + capture ảnh + tạo PDF)
+    await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: runDrivePdfDownloader,
+      args: [250] // scrollDelay mặc định 250ms
+    });
+
+    setTimeout(() => window.close(), 1000);
+  } catch (err) {
+    console.error(err);
+    updateStatus(t('drive_error'), false);
+  }
+});
+
+// =============================================
+// HÀM CONTENT SCRIPT - Chạy trực tiếp trên tab Google Drive
+// =============================================
+// Hàm này được inject vào trang Drive để:
+//   1. Tự động cuộn hết tài liệu (chống lazy-load)
+//   2. Thu thập toàn bộ ảnh trang
+//   3. Chuyển ảnh sang base64 JPEG chất lượng cao
+//   4. Ghép thành file PDF chuẩn A4
+//   5. Tải xuống tự động
+
+function runDrivePdfDownloader(scrollDelay) {
+  // ===== B1: TỰ ĐỘNG CUỘN TRANG (LOAD HẾT NỘI DUNG) =====
+  // QUAN TRỌNG: Phải cuộn đến cuối trang để Drive render hết các page ảnh
+  console.log('Bắt đầu tự động cuộn trang Google Drive...');
+
+  let scrollContainer = null;
+  let pageElement = document.querySelector('.a-b-Xa-La-kg');
+
+  if (pageElement) {
+    let parent = pageElement.parentElement;
+    while (parent) {
+      let style = window.getComputedStyle(parent);
+      if (style.overflow === 'auto' || style.overflowY === 'auto' || style.overflow === 'scroll' || style.overflowY === 'scroll') {
+        scrollContainer = parent;
+        break;
+      }
+      parent = parent.parentElement;
+    }
+  }
+
+  if (!scrollContainer) {
+    scrollContainer = document.querySelector('.ndfHFb-c4SOmb-IhJ7Wc-content');
+  }
+
+  if (!scrollContainer) {
+    let iframes = document.querySelectorAll('iframe');
+    for (let i = 0; i < iframes.length; i++) {
+      try {
+        let doc = iframes[i].contentDocument || iframes[i].contentWindow.document;
+        let iframePage = doc.querySelector('.a-b-Xa-La-kg');
+        if (iframePage) {
+          let parent = iframePage.parentElement;
+          while (parent) {
+            let style = window.getComputedStyle(parent);
+            if (style.overflow === 'auto' || style.overflowY === 'auto' || style.overflow === 'scroll' || style.overflowY === 'scroll') {
+              scrollContainer = parent;
+              break;
+            }
+            parent = parent.parentElement;
+          }
+          if (scrollContainer) break;
+        }
+      } catch (e) {}
+    }
+  }
+
+  if (!scrollContainer) {
+    scrollContainer = window;
+  }
+
+  let lastScrollTop = -1;
+  let sameScrollCount = 0;
+
+  function getScrollHeight() {
+    if (scrollContainer === window) return document.documentElement.scrollHeight;
+    return scrollContainer.scrollHeight;
+  }
+
+  function getScrollTop() {
+    if (scrollContainer === window) return window.pageYOffset || document.documentElement.scrollTop;
+    return scrollContainer.scrollTop;
+  }
+
+  function setScrollTop(val) {
+    if (scrollContainer === window) window.scrollTo(0, val);
+    else scrollContainer.scrollTop = val;
+  }
+
+  function getClientHeight() {
+    if (scrollContainer === window) return window.innerHeight;
+    return scrollContainer.clientHeight;
+  }
+
+  setScrollTop(0);
+
+  let scrollInterval = setInterval(() => {
+    let scrollTop = getScrollTop();
+    let scrollHeight = getScrollHeight();
+    let clientHeight = getClientHeight();
+
+    let scrollStep = Math.max(clientHeight - 100, 300);
+    setScrollTop(scrollTop + scrollStep);
+
+    let currentScrollTop = getScrollTop();
+    if (currentScrollTop === lastScrollTop) sameScrollCount++;
+    else sameScrollCount = 0;
+    lastScrollTop = currentScrollTop;
+
+    if (currentScrollTop + clientHeight >= scrollHeight - 15 || sameScrollCount >= 4) {
+      clearInterval(scrollInterval);
+      console.log('Đã cuộn đến đáy. Bắt đầu xử lý ảnh...');
+      startProcessingImages();
+    }
+  }, scrollDelay);
+
+  // ===== B2: THU THẬP VÀ MÃ HÓA ẢNH =====
+  function startProcessingImages() {
+    let images = [];
+    let foundImgs = document.querySelectorAll('.a-b-Xa-La-kg img');
+    if (foundImgs.length === 0) {
+      foundImgs = document.querySelectorAll('img[src^="blob:"]');
+    }
+    images = Array.from(foundImgs);
+
+    if (images.length === 0) {
+      let iframes = document.querySelectorAll('iframe');
+      for (let i = 0; i < iframes.length; i++) {
+        try {
+          let doc = iframes[i].contentDocument || iframes[i].contentWindow.document;
+          let iframeImgs = doc.querySelectorAll('.a-b-Xa-La-kg img, img[src^="blob:"]');
+          if (iframeImgs.length > 0) { images = Array.from(iframeImgs); break; }
+        } catch (e) {}
+      }
+    }
+
+    if (images.length === 0) {
+      alert('Không tìm thấy trang tài liệu nào. Hãy thử cuộn tay từ trên xuống và bấm tải lại.');
+      return;
+    }
+
+    console.log('Tìm thấy ' + images.length + ' trang. Bắt đầu mã hóa...');
+    let base64Images = [];
+    let completed = 0;
+
+    images.forEach((img, index) => {
+      let processImg = function() {
+        let width = img.naturalWidth || img.width;
+        let height = img.naturalHeight || img.height;
+        let isLandscape = width > height;
+
+        try {
+          let canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          let ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0);
+          let dataURL = canvas.toDataURL('image/jpeg', 0.95);
+          base64Images[index] = { src: dataURL, isLandscape: isLandscape, width: width, height: height };
+        } catch (err) {
+          base64Images[index] = { src: img.src, isLandscape: isLandscape, width: width, height: height };
+        }
+
+        completed++;
+        if (completed === images.length) {
+          console.log('Hoàn tất mã hóa. Tiến hành tạo PDF...');
+          generatePdfAndDownload(base64Images);
+        }
+      };
+
+      if (img.complete && img.naturalWidth !== 0) {
+        processImg();
+      } else {
+        img.onload = processImg;
+        img.onerror = function() {
+          completed++;
+          if (completed === images.length) generatePdfAndDownload(base64Images);
+        };
+      }
+    });
+  }
+
+  // ===== B3: TẠO FILE PDF VÀ TẢI XUỐNG =====
+  function generatePdfAndDownload(base64Images) {
+    let title = '';
+    const targetXpath = '//span[@jsaction="rcuQ6b:F0Vcgd;M3WHIb:F0Vcgd;mDxDgd:F0Vcgd;AZVkdb:H3iWxb"]';
+    try {
+      let result = document.evaluate(targetXpath, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null);
+      let element = result.singleNodeValue;
+      if (element) title = element.innerText || element.textContent;
+
+      if (!title) {
+        let iframes = document.querySelectorAll('iframe');
+        for (let i = 0; i < iframes.length; i++) {
+          try {
+            let doc = iframes[i].contentDocument || iframes[i].contentWindow.document;
+            let iframeResult = doc.evaluate(targetXpath, doc, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null);
+            let iframeEl = iframeResult.singleNodeValue;
+            if (iframeEl) { title = iframeEl.innerText || iframeEl.textContent; break; }
+          } catch (e) {}
+        }
+      }
+    } catch (e) {}
+
+    title = title ? title.trim() : '';
+
+    if (!title) {
+      title = document.title;
+      title = title.replace(/\s*-\s*Google\s*Drive$/i, '').trim();
+      title = title.replace(/\s*-\s*Google\s*Viewer$/i, '').trim();
+    }
+    if (!title || title === 'Google Drive') {
+      let driveTitleEl = document.querySelector('.ndfHFb-c4SOmb-JX5nYe-t') || document.querySelector('[role="heading"]');
+      if (driveTitleEl) title = driveTitleEl.innerText.trim();
+    }
+    if (!title) title = 'Tai_lieu_Drive_PDF';
+
+    if (title.toLowerCase().endsWith('.pdf')) {
+      title = title.substring(0, title.length - 4).trim();
+    }
+    title = title.replace(/[\\\/:*?"<>|]/g, '_').trim();
+    if (!title) title = 'Tai_lieu_Drive_PDF';
+
+    try {
+      var jsPDF = window.jspdf.jsPDF;
+      var pdf = null;
+      var a4Width = 595.28;
+      var a4Height = 841.89;
+
+      base64Images.forEach(function(pageData, index) {
+        var isLandscape = pageData.isLandscape;
+        var orientation = isLandscape ? 'landscape' : 'portrait';
+        var format = 'a4';
+        var pageWidth = isLandscape ? a4Height : a4Width;
+        var pageHeight = isLandscape ? a4Width : a4Height;
+
+        if (index === 0) {
+          pdf = new jsPDF({ orientation: orientation, unit: 'pt', format: format });
+        } else {
+          pdf.addPage(format, orientation);
+        }
+
+        var imgWidth = pageData.width;
+        var imgHeight = pageData.height;
+        var targetWidth = pageWidth;
+        var targetHeight = (imgHeight * pageWidth) / imgWidth;
+
+        if (targetHeight > pageHeight) {
+          targetHeight = pageHeight;
+          targetWidth = (imgWidth * pageHeight) / imgHeight;
+        }
+
+        var x = (pageWidth - targetWidth) / 2;
+        var y = (pageHeight - targetHeight) / 2;
+
+        pdf.addImage(pageData.src, 'JPEG', x, y, targetWidth, targetHeight, undefined, 'FAST');
+      });
+
+      pdf.save(title + '.pdf');
+    } catch (error) {
+      console.error('Lỗi tạo PDF:', error);
+      alert('Lỗi khi biên dịch PDF: ' + error.message + '. Vui lòng thử lại.');
+    }
+  }
 }
 
 
